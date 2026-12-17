@@ -57,12 +57,12 @@ export function InteractModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 backdrop-blur-sm sm:items-center"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/65 backdrop-blur-sm sm:items-center"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-slate-800 bg-slate-900 p-5 shadow-2xl sm:rounded-3xl"
+        className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-[32px] bg-[#1b1f27] p-5 shadow-2xl sm:rounded-[32px]"
       >
         <div className="flex items-center justify-between border-b border-slate-800 pb-3">
           <div className="flex items-center gap-2">
@@ -139,13 +139,13 @@ export function InteractModal({
             placeholder="Su cosa devono collaborare? (es. Piano fitness + lavoro)"
             className="flex-1 rounded-xl border border-slate-800 bg-slate-950 px-3 py-2.5 text-sm text-white placeholder-slate-500 focus:border-fuchsia-500 focus:outline-none"
           />
-          <button
-            type="submit"
-            disabled={loading || !topic.trim() || !targetAgent}
-            className="rounded-xl bg-fuchsia-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-fuchsia-500 disabled:opacity-40"
-          >
-            {loading ? '...' : 'Avvia'}
-          </button>
+        <button
+          type="submit"
+          disabled={loading || !topic.trim() || !targetAgent}
+          className="rounded-full bg-[#efb8c8] px-5 py-2.5 text-xs font-bold text-[#492532] transition active:scale-95 hover:bg-[#ffd8e4] disabled:opacity-40"
+        >
+          {loading ? '...' : 'Avvia'}
+        </button>
         </form>
 
         {error && (

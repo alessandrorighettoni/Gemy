@@ -515,7 +515,7 @@ export default function HomePage() {
   const xpPct = Math.round((xpInLevel / 250) * 100);
 
   return (
-    <div className="mx-auto flex h-dvh w-full max-w-3xl flex-col bg-slate-950 text-slate-100">
+    <div className="mx-auto flex h-dvh w-full max-w-3xl flex-col bg-[#111318] text-[#e2e2e9]">
       {/* Hidden File Pickers for 1-tap Foto & Documenti */}
       <input
         ref={photoGalleryInputRef}
@@ -540,15 +540,15 @@ export default function HomePage() {
         onChange={(e) => handleFileSelected(e.target.files?.[0])}
       />
 
-      {/* Top HUD */}
-      <header className="border-b border-slate-800/80 bg-slate-950/90 px-4 py-3 backdrop-blur">
+      {/* Top HUD — Material You */}
+      <header className="bg-[#111318]/95 px-4 pt-3 pb-3 backdrop-blur">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             {view === 'chat' && (
               <button
                 type="button"
                 onClick={() => setView('stage')}
-                className="rounded-xl border border-slate-800 bg-slate-900 p-2 text-slate-300 hover:text-white"
+                className="rounded-full bg-[#252a34] p-2.5 text-[#e2e2e9] transition active:scale-90 hover:bg-[#2f3542]"
                 title="Torna alle Mascotte"
               >
                 <ArrowLeft className="h-4 w-4" />
@@ -556,14 +556,14 @@ export default function HomePage() {
             )}
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-base font-extrabold tracking-tight text-white">
+                <span className="text-lg font-bold tracking-tight text-[#e2e2e9]">
                   GEMY
                 </span>
-                <span className="rounded-full bg-indigo-500/20 px-2 py-0.5 text-[10px] font-semibold text-indigo-300">
+                <span className="rounded-full bg-[#2a3447] px-2.5 py-0.5 text-[10px] font-semibold text-[#a8c7fa]">
                   {agents.filter((a) => !a.paused).length} attivi
                 </span>
               </div>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] text-[#c4c6d0]">
                 Tocca una mascotte • Tieni premuto per parlare
               </p>
             </div>
@@ -637,27 +637,27 @@ export default function HomePage() {
           </div>
         </div>
 
-        {/* Navigation */}
-        <nav className="mt-3 grid grid-cols-2 gap-2">
+        {/* Material You Segmented Pill Navigation */}
+        <nav className="mt-3 grid grid-cols-2 gap-1.5 rounded-full bg-[#1b1f27] p-1">
           <button
             type="button"
             onClick={() => setView('stage')}
-            className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition ${
+            className={`flex items-center justify-center gap-1.5 rounded-full py-2 text-xs font-semibold transition ${
               view === 'stage' || view === 'chat'
-                ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
-                : 'bg-slate-900 text-slate-400 hover:text-slate-200'
+                ? 'bg-[#a8c7fa] text-[#062e6f] shadow-sm'
+                : 'text-[#c4c6d0] hover:text-white'
             }`}
           >
             <Sparkles className="h-3.5 w-3.5" />
-            Palcoscenico Agenti
+            Palcoscenico
           </button>
           <button
             type="button"
             onClick={() => setView('goals')}
-            className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition ${
+            className={`flex items-center justify-center gap-1.5 rounded-full py-2 text-xs font-semibold transition ${
               view === 'goals'
-                ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
-                : 'bg-slate-900 text-slate-400 hover:text-slate-200'
+                ? 'bg-[#a8c7fa] text-[#062e6f] shadow-sm'
+                : 'text-[#c4c6d0] hover:text-white'
             }`}
           >
             <Target className="h-3.5 w-3.5" />
@@ -679,10 +679,18 @@ export default function HomePage() {
                 <button
                   key={agent.id}
                   type="button"
-                  onClick={() => setMenuAgentId(agent.id)}
+                  onClick={() => {
+                    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+                      navigator.vibrate(12);
+                    }
+                    setMenuAgentId(agent.id);
+                  }}
                   onPointerDown={() => {
                     if (agent.paused) return;
                     longPressTimerRef.current = setTimeout(() => {
+                      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+                        navigator.vibrate([15, 30, 15]);
+                      }
                       startVoiceForAgent(agent);
                     }, 500);
                   }}
@@ -696,39 +704,39 @@ export default function HomePage() {
                       clearTimeout(longPressTimerRef.current);
                     }
                   }}
-                  className={`group relative flex flex-col items-center rounded-3xl border p-5 text-center transition active:scale-95 ${
+                  className={`group relative flex flex-col items-center rounded-[28px] p-5 text-center transition active:scale-95 ${
                     agent.paused
-                      ? 'border-slate-800/60 bg-slate-900/40 opacity-65'
-                      : 'border-slate-800 bg-slate-900/80 hover:border-indigo-500/50 hover:bg-slate-900'
+                      ? 'bg-[#1b1f27]/50 opacity-65'
+                      : 'bg-[#1b1f27] hover:bg-[#232833] shadow-md'
                   }`}
                 >
                   <MascotAvatar mascot={agent.mascot} mood={mood} size="lg" />
-                  <span className="mt-3 text-base font-bold text-white">
+                  <span className="mt-3 text-base font-bold text-[#e2e2e9]">
                     {agent.name}
                   </span>
-                  <span className="mt-0.5 text-[11px] text-slate-400">
+                  <span className="mt-0.5 text-[11px] text-[#c4c6d0]">
                     {agent.paused ? 'In pausa' : agent.role}
                   </span>
-                  <span className="mt-2 rounded-full bg-slate-800/90 px-2.5 py-0.5 text-[10px] font-medium text-indigo-300">
+                  <span className="mt-2.5 rounded-full bg-[#252a34] px-3 py-0.5 text-[10px] font-medium text-[#a8c7fa]">
                     {agent.enabledSkills.length} skill
                   </span>
                 </button>
               );
             })}
 
-            {/* Add New Agent Card */}
+            {/* Add New Agent Card — Material You FAB-style card */}
             <button
               type="button"
               onClick={() => setEditorState({ open: true, agent: null })}
-              className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-slate-700 bg-slate-900/30 p-5 text-center transition hover:border-indigo-500 hover:bg-slate-900/60"
+              className="flex flex-col items-center justify-center rounded-[28px] border border-dashed border-[#44474e] bg-[#1b1f27]/40 p-5 text-center transition active:scale-95 hover:border-[#a8c7fa] hover:bg-[#1b1f27]"
             >
-              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-slate-800 text-indigo-400">
+              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[#2a3447] text-[#a8c7fa]">
                 <Plus className="h-8 w-8" />
               </div>
-              <span className="mt-3 text-sm font-bold text-slate-200">
+              <span className="mt-3 text-sm font-bold text-[#e2e2e9]">
                 Nuovo Agente
               </span>
-              <span className="mt-0.5 text-[11px] text-slate-500">
+              <span className="mt-0.5 text-[11px] text-[#c4c6d0]">
                 Nome, mascotte & skill
               </span>
             </button>

@@ -69,13 +69,13 @@ export function AgentEditorModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/80 backdrop-blur-sm sm:items-center"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/65 backdrop-blur-sm sm:items-center"
       onClick={onClose}
     >
       <form
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-slate-800 bg-slate-900 p-5 shadow-2xl sm:rounded-3xl"
+        className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-[32px] bg-[#1b1f27] p-5 shadow-2xl sm:rounded-[32px]"
       >
         <div className="flex items-center justify-between border-b border-slate-800 pb-3">
           <h2 className="text-base font-bold text-white">
@@ -219,7 +219,7 @@ export function AgentEditorModal({
 
         <button
           type="submit"
-          className="mt-5 w-full rounded-2xl bg-indigo-600 py-3 text-sm font-bold text-white shadow-lg shadow-indigo-600/20 hover:bg-indigo-500"
+          className="mt-5 w-full rounded-full bg-[#a8c7fa] py-3.5 text-sm font-bold text-[#062e6f] shadow-lg transition active:scale-95 hover:bg-[#c2e7ff]"
         >
           {initialAgent ? 'Salva modifiche' : 'Crea Agente'}
         </button>
