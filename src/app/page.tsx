@@ -4,7 +4,11 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
+  Cloud,
+  CloudOff,
   Flame,
+  LogIn,
+  LogOut,
   Mic,
   MicOff,
   Paperclip,
@@ -17,6 +21,19 @@ import {
   VolumeX,
   Zap,
 } from 'lucide-react';
+import {
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  type User,
+} from 'firebase/auth';
+import {
+  auth,
+  firebaseConfigured,
+  googleProvider,
+} from '@/lib/firebase/client';
+import { saveGemyState, subscribeGemyState } from '@/lib/firebase/sync';
 import { ActionSheet } from '@/components/ActionSheet';
 import { AgentEditorModal } from '@/components/AgentEditorModal';
 import { InteractModal } from '@/components/InteractModal';
@@ -87,11 +104,14 @@ export default function HomePage() {
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [voiceEnabled, setVoiceEnabled] = useState(false);
   const [listening, setListening] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [syncStatus, setSyncStatus] = useState<'local' | 'syncing' | 'synced'>('local');
 
   const chatInputRef = useRef<HTMLInputElement | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const skipNextCloudSaveRef = useRef(false);
 
   const photoGalleryInputRef = useRef<HTMLInputElement | null>(null);
   const photoCameraInputRef = useRef<HTMLInputElement | null>(null);
@@ -116,6 +136,45 @@ export default function HomePage() {
     }
   }, []);
 
+  // Firebase Auth & real-time Firestore subscription
+  useEffect(() => {
+    if (!firebaseConfigured || !auth) return;
+    let unsubFirestore: (() => void) | null = null;
+
+    const unsubAuth = onAuthStateChanged(auth, (currentUser) => {
+      setUser(currentUser);
+      if (unsubFirestore) {
+        unsubFirestore();
+        unsubFirestore = null;
+      }
+
+      if (!currentUser) {
+        setSyncStatus('local');
+        return;
+      }
+
+      setSyncStatus('syncing');
+      unsubFirestore = subscribeGemyState(
+        currentUser.uid,
+        (cloud) => {
+          skipNextCloudSaveRef.current = true;
+          if (cloud.profile) setProfile(cloud.profile);
+          if (cloud.agents?.length) {
+            setAgents(cloud.agents);
+          }
+          if (cloud.messages) setMessages(cloud.messages);
+          setSyncStatus('synced');
+        },
+        () => setSyncStatus('local'),
+      );
+    });
+
+    return () => {
+      unsubAuth();
+      if (unsubFirestore) unsubFirestore();
+    };
+  }, []);
+
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_PROFILE_KEY, JSON.stringify(profile));
@@ -124,13 +183,42 @@ export default function HomePage() {
     } catch {
       // ignore storage errors
     }
-  }, [profile, agents, messages]);
+
+    if (!user || !firebaseConfigured) return;
+    if (skipNextCloudSaveRef.current) {
+      skipNextCloudSaveRef.current = false;
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      setSyncStatus('syncing');
+      saveGemyState(user.uid, { profile, agents, messages })
+        .then(() => setSyncStatus('synced'))
+        .catch(() => setSyncStatus('local'));
+    }, 500);
+
+    return () => clearTimeout(timer);
+  }, [profile, agents, messages, user]);
 
   useEffect(() => {
     if (view === 'chat') {
       chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
   }, [messages, pendingAction, view]);
+
+  const handleGoogleLogin = async () => {
+    if (!auth) return;
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch {
+      await signInWithRedirect(auth, googleProvider);
+    }
+  };
+
+  const handleLogout = async () => {
+    if (!auth) return;
+    await signOut(auth);
+  };
 
   const activeAgent =
     agents.find((a) => a.id === activeAgentId) ?? agents[0];
@@ -482,6 +570,40 @@ export default function HomePage() {
           </div>
 
           <div className="flex items-center gap-2">
+            {firebaseConfigured ? (
+              user ? (
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  title={`Connesso come ${user.email ?? 'Google'} — Clicca per uscire`}
+                  className="flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/25"
+                >
+                  <Cloud className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">
+                    {syncStatus === 'syncing' ? 'Sync...' : 'Sync'}
+                  </span>
+                  <LogOut className="h-3 w-3 opacity-70" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleGoogleLogin}
+                  className="flex items-center gap-1 rounded-full border border-indigo-500/40 bg-indigo-500/20 px-2.5 py-1 text-[11px] font-semibold text-indigo-200 hover:bg-indigo-500/30"
+                >
+                  <LogIn className="h-3.5 w-3.5" />
+                  <span>Accedi</span>
+                </button>
+              )
+            ) : (
+              <span
+                title="Modalità locale (aggiungi le chiavi Firebase per il sync)"
+                className="flex items-center gap-1 rounded-full border border-slate-800 bg-slate-900 px-2 py-1 text-[10px] text-slate-400"
+              >
+                <CloudOff className="h-3 w-3" />
+                <span className="hidden sm:inline">Locale</span>
+              </span>
+            )}
+
             <div className="flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-300">
               <Flame className="h-3.5 w-3.5" />
               <span>{profile.streak}d</span>
