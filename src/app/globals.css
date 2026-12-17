@@ -68,3 +68,21 @@ body {
     transform: translate(5px, -8px) scale(1.1);
   }
 }
+
+@keyframes wagTail {
+  0%, 100% {
+    transform: rotate(-8deg);
+  }
+  50% {
+    transform: rotate(10deg);
+  }
+}
+
+@keyframes swimGlide {
+  0%, 100% {
+    transform: translateX(-2px) rotate(-2deg);
+  }
+  50% {
+    transform: translateX(3px) rotate(2deg);
+  }
+}

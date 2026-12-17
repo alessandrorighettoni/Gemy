@@ -24,7 +24,7 @@ export function AgentEditorModal({
 }: AgentEditorModalProps) {
   const [name, setName] = useState(initialAgent?.name ?? '');
   const [role, setRole] = useState(initialAgent?.role ?? '');
-  const [mascot, setMascot] = useState<MascotId>(initialAgent?.mascot ?? 'orb');
+  const [mascot, setMascot] = useState<MascotId>(initialAgent?.mascot ?? 'dog');
   const [systemPrompt, setSystemPrompt] = useState(
     initialAgent?.systemPrompt ??
       'Sei un assistente personale concreto, amichevole e proattivo.',
@@ -93,9 +93,9 @@ export function AgentEditorModal({
         {/* Mascot Picker */}
         <div className="mt-4">
           <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-            Scegli Mascotte Animata
+            Scegli Animale Animato (9 opzioni)
           </label>
-          <div className="mt-2 grid grid-cols-5 gap-2">
+          <div className="mt-2 grid grid-cols-3 gap-2">
             {MASCOT_GALLERY.map((m) => {
               const selected = mascot === m.id;
               return (
@@ -103,15 +103,15 @@ export function AgentEditorModal({
                   key={m.id}
                   type="button"
                   onClick={() => setMascot(m.id)}
-                  className={`flex flex-col items-center gap-1.5 rounded-2xl border p-2 transition ${
+                  className={`flex flex-col items-center gap-1.5 rounded-2xl border p-2.5 transition ${
                     selected
-                      ? 'border-indigo-500 bg-indigo-500/15'
-                      : 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
+                      ? 'border-[#a8c7fa] bg-[#2a3447]'
+                      : 'border-[#2b303c] bg-[#111318]/70 hover:border-[#44474e]'
                   }`}
                 >
                   <MascotAvatar mascot={m.id} size="sm" />
-                  <span className="truncate text-[10px] font-medium text-slate-300">
-                    {m.name.split(' ')[0]}
+                  <span className="truncate text-[11px] font-medium text-[#e2e2e9]">
+                    {m.name}
                   </span>
                 </button>
               );

@@ -2,7 +2,16 @@ export type GoalCategory = 'health' | 'career' | 'productivity' | 'finance';
 
 export type GemyMood = 'idle' | 'thinking' | 'speaking' | 'happy' | 'alert' | 'paused';
 
-export type MascotId = 'orb' | 'fox' | 'owl' | 'bot' | 'spark';
+export type MascotId =
+  | 'dog'
+  | 'mouse'
+  | 'owl'
+  | 'cat'
+  | 'chameleon'
+  | 'bear'
+  | 'parrot'
+  | 'raccoon'
+  | 'shark';
 
 export interface MascotOption {
   id: MascotId;

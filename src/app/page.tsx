@@ -704,22 +704,42 @@ export default function HomePage() {
                       clearTimeout(longPressTimerRef.current);
                     }
                   }}
-                  className={`group relative flex flex-col items-center rounded-[28px] p-5 text-center transition active:scale-95 ${
+                  className={`group relative flex flex-col items-center justify-center overflow-hidden rounded-[28px] px-4 py-6 text-center transition active:scale-95 ${
                     agent.paused
                       ? 'bg-[#1b1f27]/50 opacity-65'
                       : 'bg-[#1b1f27] hover:bg-[#232833] shadow-md'
                   }`}
                 >
-                  <MascotAvatar mascot={agent.mascot} mood={mood} size="lg" />
-                  <span className="mt-3 text-base font-bold text-[#e2e2e9]">
+                  {/* Subtle Background Name */}
+                  <span className="pointer-events-none absolute inset-x-2 top-2.5 truncate text-center text-lg font-black uppercase tracking-widest text-[#e2e2e9]/[0.11] select-none">
                     {agent.name}
                   </span>
-                  <span className="mt-0.5 text-[11px] text-[#c4c6d0]">
-                    {agent.paused ? 'In pausa' : agent.role}
-                  </span>
-                  <span className="mt-2.5 rounded-full bg-[#252a34] px-3 py-0.5 text-[10px] font-medium text-[#a8c7fa]">
-                    {agent.enabledSkills.length} skill
-                  </span>
+
+                  <div className="relative z-10 mt-2">
+                    <MascotAvatar mascot={agent.mascot} mood={mood} size="lg" />
+                  </div>
+
+                  {/* Skill Dots */}
+                  <div
+                    className="relative z-10 mt-4 flex items-center justify-center gap-1.5"
+                    title={`${agent.enabledSkills.length} skill attive`}
+                  >
+                    {DEFAULT_SKILLS.map((sk) => {
+                      const active = agent.enabledSkills.includes(sk.id);
+                      return (
+                        <span
+                          key={sk.id}
+                          className={`h-2 w-2 rounded-full transition ${
+                            agent.paused
+                              ? 'bg-[#44474e]'
+                              : active
+                                ? 'bg-[#a8c7fa] shadow-[0_0_6px_rgba(168,199,250,0.65)]'
+                                : 'bg-[#363945]'
+                          }`}
+                        />
+                      );
+                    })}
+                  </div>
                 </button>
               );
             })}
