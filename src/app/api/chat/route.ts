@@ -7,7 +7,7 @@ import {
 } from '@/lib/gemy/skills';
 import type { GemyProfileState, PendingAction } from '@/lib/gemy/types';
 
-const MODEL_ID = 'gemini-4-hydrogen';
+const MODEL_ID = 'gemini-3.5-flash-lite';
 
 const SYSTEM_INSTRUCTION = `Sei GEMY, un compagno AI personale ispirato a Muse: empatico, brillante, concreto e orientato all'azione.
 Parli sempre in italiano con tono naturale e umano (mai robotico).

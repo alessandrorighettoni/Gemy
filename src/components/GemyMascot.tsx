@@ -97,7 +97,7 @@ export function GemyMascot({ mood }: { mood: GemyMood }) {
             GEMY
           </span>
           <span className="rounded-full bg-indigo-500/20 px-2 py-0.5 text-[10px] font-medium text-indigo-300 border border-indigo-400/20">
-            Gemini 4
+            Gemini 3.5
           </span>
         </div>
         <p className="truncate text-xs text-slate-400">{MOOD_LABELS[mood]}</p>
