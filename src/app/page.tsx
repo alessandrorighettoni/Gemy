@@ -2,29 +2,37 @@
 
 import { useEffect, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   CheckCircle2,
   Flame,
   Mic,
   MicOff,
+  Paperclip,
+  Plus,
   Send,
   ShieldAlert,
   Sparkles,
   Target,
   Volume2,
   VolumeX,
-  Wrench,
   Zap,
 } from 'lucide-react';
-import { GemyMascot } from '@/components/GemyMascot';
+import { ActionSheet } from '@/components/ActionSheet';
+import { AgentEditorModal } from '@/components/AgentEditorModal';
+import { InteractModal } from '@/components/InteractModal';
+import { MascotAvatar } from '@/components/MascotAvatar';
+import { DEFAULT_AGENTS } from '@/lib/gemy/agents';
 import { DEFAULT_SKILLS } from '@/lib/gemy/skills';
 import type {
+  AgentConfig,
+  AttachmentPayload,
   ChatMessage,
   GemyMood,
   GemyProfileState,
   PendingAction,
 } from '@/lib/gemy/types';
 
-type Tab = 'chat' | 'goals' | 'skills';
+type ViewMode = 'stage' | 'chat' | 'goals';
 
 const INITIAL_PROFILE: GemyProfileState = {
   xp: 60,
@@ -33,7 +41,7 @@ const INITIAL_PROFILE: GemyProfileState = {
   goals: [
     {
       id: 'goal_welcome',
-      title: 'Configura GEMY sul tuo Pixel 9',
+      title: 'Crea il tuo primo Agente personalizzato',
       category: 'productivity',
       progress: 50,
       xpReward: 150,
@@ -43,13 +51,9 @@ const INITIAL_PROFILE: GemyProfileState = {
   enabledSkills: DEFAULT_SKILLS.map((s) => s.id),
 };
 
-const QUICK_IDEAS = [
-  'Crea un Goal per allenarmi 3 volte a settimana',
-  'Che ore sono e a che livello sono arrivato?',
-  'Prepara un promemoria email per domani mattina (test Sentinel)',
-];
-
-const STORAGE_KEY = 'gemy_profile_v1';
+const STORAGE_PROFILE_KEY = 'gemy_profile_v2';
+const STORAGE_AGENTS_KEY = 'gemy_agents_v2';
+const STORAGE_MESSAGES_KEY = 'gemy_messages_v2';
 
 interface SpeechRecognitionInstance {
   lang: string;
@@ -62,34 +66,51 @@ interface SpeechRecognitionInstance {
 }
 
 export default function HomePage() {
-  const [tab, setTab] = useState<Tab>('chat');
+  const [view, setView] = useState<ViewMode>('stage');
   const [profile, setProfile] = useState<GemyProfileState>(INITIAL_PROFILE);
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: 'welcome',
-      role: 'gemy',
-      text: 'Ciao! Sono GEMY, il tuo compagno AI. Dimmi un obiettivo che vuoi raggiungere oggi e lo trasformiamo in una Quest con XP, oppure prova a chiedermi un’azione esterna per testare Sentinel!',
-      timestamp: 'Ora',
-    },
-  ]);
+  const [agents, setAgents] = useState<AgentConfig[]>(DEFAULT_AGENTS);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+
+  const [menuAgentId, setMenuAgentId] = useState<string | null>(null);
+  const [activeAgentId, setActiveAgentId] = useState<string>(DEFAULT_AGENTS[0].id);
+  const [editorState, setEditorState] = useState<{
+    open: boolean;
+    agent: AgentConfig | null;
+  }>({ open: false, agent: null });
+  const [interactAgent, setInteractAgent] = useState<AgentConfig | null>(null);
+
   const [input, setInput] = useState('');
+  const [pendingAttachment, setPendingAttachment] =
+    useState<AttachmentPayload | null>(null);
   const [loading, setLoading] = useState(false);
-  const [mood, setMood] = useState<GemyMood>('idle');
-  const [interactionId, setInteractionId] = useState<string | null>(null);
+  const [agentMoods, setAgentMoods] = useState<Record<string, GemyMood>>({});
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [voiceEnabled, setVoiceEnabled] = useState(false);
   const [listening, setListening] = useState(false);
 
+  const chatInputRef = useRef<HTMLInputElement | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const photoGalleryInputRef = useRef<HTMLInputElement | null>(null);
+  const photoCameraInputRef = useRef<HTMLInputElement | null>(null);
+  const docInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved) as GemyProfileState;
-        setProfile(parsed);
+      const p = localStorage.getItem(STORAGE_PROFILE_KEY);
+      if (p) setProfile(JSON.parse(p));
+      const a = localStorage.getItem(STORAGE_AGENTS_KEY);
+      if (a) {
+        const parsed = JSON.parse(a) as AgentConfig[];
+        if (parsed.length > 0) {
+          setAgents(parsed);
+          setActiveAgentId(parsed[0].id);
+        }
       }
+      const m = localStorage.getItem(STORAGE_MESSAGES_KEY);
+      if (m) setMessages(JSON.parse(m));
     } catch {
       // ignore storage errors
     }
@@ -97,30 +118,50 @@ export default function HomePage() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
+      localStorage.setItem(STORAGE_PROFILE_KEY, JSON.stringify(profile));
+      localStorage.setItem(STORAGE_AGENTS_KEY, JSON.stringify(agents));
+      localStorage.setItem(STORAGE_MESSAGES_KEY, JSON.stringify(messages.slice(-60)));
     } catch {
       // ignore storage errors
     }
-  }, [profile]);
+  }, [profile, agents, messages]);
 
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, pendingAction]);
+    if (view === 'chat') {
+      chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [messages, pendingAction, view]);
 
-  const speakText = (text: string) => {
-    if (!voiceEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+  const activeAgent =
+    agents.find((a) => a.id === activeAgentId) ?? agents[0];
+  const menuAgent = agents.find((a) => a.id === menuAgentId) ?? null;
+
+  const setMoodFor = (agentId: string, mood: GemyMood) => {
+    setAgentMoods((prev) => ({ ...prev, [agentId]: mood }));
+  };
+
+  const speakText = (text: string, agentId: string) => {
+    if (
+      !voiceEnabled ||
+      typeof window === 'undefined' ||
+      !('speechSynthesis' in window)
+    ) {
       return;
     }
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = 'it-IT';
     utterance.rate = 1.05;
-    utterance.onstart = () => setMood('speaking');
-    utterance.onend = () => setMood('idle');
+    utterance.onstart = () => setMoodFor(agentId, 'speaking');
+    utterance.onend = () => setMoodFor(agentId, 'idle');
     window.speechSynthesis.speak(utterance);
   };
 
-  const toggleMic = () => {
+  const startVoiceForAgent = (agent: AgentConfig) => {
+    setActiveAgentId(agent.id);
+    setMenuAgentId(null);
+    setView('chat');
+
     if (typeof window === 'undefined') return;
     const win = window as unknown as {
       SpeechRecognition?: new () => SpeechRecognitionInstance;
@@ -128,7 +169,7 @@ export default function HomePage() {
     };
     const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
     if (!SpeechRec) {
-      alert('Riconoscimento vocale non supportato in questo browser. Usa Chrome.');
+      alert('Riconoscimento vocale disponibile su Chrome.');
       return;
     }
 
@@ -154,22 +195,49 @@ export default function HomePage() {
     rec.start();
   };
 
+  const handleFileSelected = (file: File | undefined) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result ?? '');
+      const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+      setPendingAttachment({
+        name: file.name,
+        mimeType: file.type || 'application/octet-stream',
+        dataBase64: base64,
+      });
+      setMenuAgentId(null);
+      setView('chat');
+      setTimeout(() => chatInputRef.current?.focus(), 100);
+    };
+    reader.readAsDataURL(file);
+  };
+
   const sendMessage = async (textOverride?: string) => {
     const text = (textOverride ?? input).trim();
-    if (!text || loading) return;
+    if ((!text && !pendingAttachment) || loading || !activeAgent) return;
 
     const nowTime = new Date().toLocaleTimeString('it-IT', {
       hour: '2-digit',
       minute: '2-digit',
     });
 
+    const attachmentToSend = pendingAttachment;
     setMessages((prev) => [
       ...prev,
-      { id: `u_${Date.now()}`, role: 'user', text, timestamp: nowTime },
+      {
+        id: `u_${Date.now()}`,
+        agentId: activeAgent.id,
+        role: 'user',
+        text: text || `Allegato: ${attachmentToSend?.name}`,
+        attachmentName: attachmentToSend?.name,
+        timestamp: nowTime,
+      },
     ]);
     if (!textOverride) setInput('');
+    setPendingAttachment(null);
     setLoading(true);
-    setMood('thinking');
+    setMoodFor(activeAgent.id, 'thinking');
 
     try {
       const res = await fetch('/api/chat', {
@@ -177,17 +245,29 @@ export default function HomePage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           message: text,
-          previousInteractionId: interactionId,
+          previousInteractionId: activeAgent.interactionId,
           profile,
+          agent: {
+            name: activeAgent.name,
+            role: activeAgent.role,
+            systemPrompt: activeAgent.systemPrompt,
+            enabledSkills: activeAgent.enabledSkills,
+          },
+          attachment: attachmentToSend,
         }),
       });
       const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Errore risposta');
 
-      if (!res.ok) {
-        throw new Error(data.error || 'Errore nella risposta di GEMY');
+      if (data.interactionId) {
+        setAgents((prev) =>
+          prev.map((a) =>
+            a.id === activeAgent.id
+              ? { ...a, interactionId: data.interactionId }
+              : a,
+          ),
+        );
       }
-
-      if (data.interactionId) setInteractionId(data.interactionId);
       if (data.profile) setProfile(data.profile);
       setPendingAction(data.pendingAction ?? null);
 
@@ -196,6 +276,7 @@ export default function HomePage() {
         ...prev,
         {
           id: `g_${Date.now()}`,
+          agentId: activeAgent.id,
           role: 'gemy',
           text: replyText,
           skillsUsed: data.skillsUsed,
@@ -208,13 +289,13 @@ export default function HomePage() {
       ]);
 
       if (data.pendingAction) {
-        setMood('alert');
+        setMoodFor(activeAgent.id, 'alert');
       } else if ((data.xpGained ?? 0) > 0) {
-        setMood('happy');
-        speakText(replyText);
+        setMoodFor(activeAgent.id, 'happy');
+        speakText(replyText, activeAgent.id);
       } else {
-        setMood('idle');
-        speakText(replyText);
+        setMoodFor(activeAgent.id, 'idle');
+        speakText(replyText, activeAgent.id);
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Errore imprevisto';
@@ -222,21 +303,22 @@ export default function HomePage() {
         ...prev,
         {
           id: `err_${Date.now()}`,
+          agentId: activeAgent.id,
           role: 'system',
           text: `Errore: ${msg}`,
           timestamp: nowTime,
         },
       ]);
-      setMood('alert');
+      setMoodFor(activeAgent.id, 'alert');
     } finally {
       setLoading(false);
     }
   };
 
   const handleSentinelDecision = async (approved: boolean) => {
-    if (!pendingAction || loading) return;
+    if (!pendingAction || loading || !activeAgent) return;
     setLoading(true);
-    setMood('thinking');
+    setMoodFor(activeAgent.id, 'thinking');
 
     try {
       const res = await fetch('/api/chat', {
@@ -244,6 +326,12 @@ export default function HomePage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           profile,
+          agent: {
+            name: activeAgent.name,
+            role: activeAgent.role,
+            systemPrompt: activeAgent.systemPrompt,
+            enabledSkills: activeAgent.enabledSkills,
+          },
           approval: { approved, pendingAction },
         }),
       });
@@ -251,13 +339,13 @@ export default function HomePage() {
       if (!res.ok) throw new Error(data.error || 'Errore Sentinel');
 
       setPendingAction(null);
-      if (data.interactionId) setInteractionId(data.interactionId);
       if (data.profile) setProfile(data.profile);
 
       setMessages((prev) => [
         ...prev,
         {
           id: `g_${Date.now()}`,
+          agentId: activeAgent.id,
           role: 'gemy',
           text: data.reply,
           skillsUsed: data.skillsUsed,
@@ -268,14 +356,15 @@ export default function HomePage() {
           }),
         },
       ]);
-      setMood(approved ? 'happy' : 'idle');
-      speakText(data.reply);
+      setMoodFor(activeAgent.id, approved ? 'happy' : 'idle');
+      speakText(data.reply, activeAgent.id);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Errore Sentinel';
       setMessages((prev) => [
         ...prev,
         {
           id: `err_${Date.now()}`,
+          agentId: activeAgent.id,
           role: 'system',
           text: `Errore: ${msg}`,
           timestamp: new Date().toLocaleTimeString('it-IT', {
@@ -284,21 +373,37 @@ export default function HomePage() {
           }),
         },
       ]);
-      setMood('alert');
+      setMoodFor(activeAgent.id, 'alert');
     } finally {
       setLoading(false);
     }
   };
 
-  const toggleSkill = (skillId: string) => {
+  const handleSaveAgent = (saved: AgentConfig) => {
+    setAgents((prev) => {
+      const exists = prev.some((a) => a.id === saved.id);
+      if (exists) return prev.map((a) => (a.id === saved.id ? saved : a));
+      return [...prev, saved];
+    });
+    setActiveAgentId(saved.id);
+    setEditorState({ open: false, agent: null });
+  };
+
+  const handleDeleteAgent = (agentId: string) => {
+    setAgents((prev) => {
+      const next = prev.filter((a) => a.id !== agentId);
+      if (next.length > 0 && activeAgentId === agentId) {
+        setActiveAgentId(next[0].id);
+      }
+      return next;
+    });
+    setEditorState({ open: false, agent: null });
+  };
+
+  const awardXp = (amount: number) => {
     setProfile((prev) => {
-      const exists = prev.enabledSkills.includes(skillId);
-      return {
-        ...prev,
-        enabledSkills: exists
-          ? prev.enabledSkills.filter((id) => id !== skillId)
-          : [...prev.enabledSkills, skillId],
-      };
+      const xp = prev.xp + amount;
+      return { ...prev, xp, level: Math.floor(xp / 250) + 1 };
     });
   };
 
@@ -313,25 +418,68 @@ export default function HomePage() {
         return g;
       });
       const xp = prev.xp + gained;
-      return {
-        ...prev,
-        xp,
-        level: Math.floor(xp / 250) + 1,
-        goals,
-      };
+      return { ...prev, xp, level: Math.floor(xp / 250) + 1, goals };
     });
-    setMood('happy');
   };
 
+  const agentMessages = messages.filter((m) => m.agentId === activeAgent?.id);
   const xpInLevel = profile.xp % 250;
   const xpPct = Math.round((xpInLevel / 250) * 100);
 
   return (
     <div className="mx-auto flex h-dvh w-full max-w-3xl flex-col bg-slate-950 text-slate-100">
+      {/* Hidden File Pickers for 1-tap Foto & Documenti */}
+      <input
+        ref={photoGalleryInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => handleFileSelected(e.target.files?.[0])}
+      />
+      <input
+        ref={photoCameraInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        onChange={(e) => handleFileSelected(e.target.files?.[0])}
+      />
+      <input
+        ref={docInputRef}
+        type="file"
+        accept=".pdf,.txt,.csv,.md,.json,application/pdf,text/plain"
+        className="hidden"
+        onChange={(e) => handleFileSelected(e.target.files?.[0])}
+      />
+
       {/* Top HUD */}
       <header className="border-b border-slate-800/80 bg-slate-950/90 px-4 py-3 backdrop-blur">
         <div className="flex items-center justify-between gap-3">
-          <GemyMascot mood={mood} />
+          <div className="flex items-center gap-2.5">
+            {view === 'chat' && (
+              <button
+                type="button"
+                onClick={() => setView('stage')}
+                className="rounded-xl border border-slate-800 bg-slate-900 p-2 text-slate-300 hover:text-white"
+                title="Torna alle Mascotte"
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </button>
+            )}
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-base font-extrabold tracking-tight text-white">
+                  GEMY
+                </span>
+                <span className="rounded-full bg-indigo-500/20 px-2 py-0.5 text-[10px] font-semibold text-indigo-300">
+                  {agents.filter((a) => !a.paused).length} attivi
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-400">
+                Tocca una mascotte • Tieni premuto per parlare
+              </p>
+            </div>
+          </div>
 
           <div className="flex items-center gap-2">
             <div className="flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-300">
@@ -339,13 +487,12 @@ export default function HomePage() {
               <span>{profile.streak}d</span>
             </div>
 
-            <div className="rounded-xl border border-slate-800 bg-slate-900 px-3 py-1.5 text-right">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-cyan-300">
-                <Zap className="h-3.5 w-3.5" />
+            <div className="rounded-xl border border-slate-800 bg-slate-900 px-2.5 py-1 text-right">
+              <div className="flex items-center gap-1 text-xs font-bold text-cyan-300">
+                <Zap className="h-3 w-3" />
                 <span>Lv.{profile.level}</span>
-                <span className="text-slate-400 font-normal">({profile.xp} XP)</span>
               </div>
-              <div className="mt-1 h-1.5 w-24 overflow-hidden rounded-full bg-slate-800">
+              <div className="mt-1 h-1 w-16 overflow-hidden rounded-full bg-slate-800">
                 <div
                   className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-cyan-400 transition-all duration-500"
                   style={{ width: `${xpPct}%` }}
@@ -356,37 +503,37 @@ export default function HomePage() {
             <button
               type="button"
               onClick={() => setVoiceEnabled((v) => !v)}
-              title={voiceEnabled ? 'Disattiva voce' : 'Attiva voce GEMY'}
               className={`rounded-xl border p-2 transition ${
                 voiceEnabled
                   ? 'border-cyan-500/40 bg-cyan-500/15 text-cyan-300'
                   : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-white'
               }`}
+              title="Voce GEMY"
             >
               {voiceEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
             </button>
           </div>
         </div>
 
-        {/* Navigation Tabs */}
-        <nav className="mt-3 grid grid-cols-3 gap-2">
+        {/* Navigation */}
+        <nav className="mt-3 grid grid-cols-2 gap-2">
           <button
             type="button"
-            onClick={() => setTab('chat')}
+            onClick={() => setView('stage')}
             className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition ${
-              tab === 'chat'
+              view === 'stage' || view === 'chat'
                 ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
                 : 'bg-slate-900 text-slate-400 hover:text-slate-200'
             }`}
           >
             <Sparkles className="h-3.5 w-3.5" />
-            Chat & Voce
+            Palcoscenico Agenti
           </button>
           <button
             type="button"
-            onClick={() => setTab('goals')}
+            onClick={() => setView('goals')}
             className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition ${
-              tab === 'goals'
+              view === 'goals'
                 ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
                 : 'bg-slate-900 text-slate-400 hover:text-slate-200'
             }`}
@@ -394,42 +541,116 @@ export default function HomePage() {
             <Target className="h-3.5 w-3.5" />
             Goals ({profile.goals.filter((g) => !g.completed).length})
           </button>
-          <button
-            type="button"
-            onClick={() => setTab('skills')}
-            className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition ${
-              tab === 'skills'
-                ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
-                : 'bg-slate-900 text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Wrench className="h-3.5 w-3.5" />
-            Skill ({profile.enabledSkills.length})
-          </button>
         </nav>
       </header>
 
-      {/* Main Content */}
-      <main className="flex-1 overflow-y-auto px-4 py-4">
-        {tab === 'chat' && (
-          <div className="flex flex-col gap-3">
-            {/* Quick Ideas */}
-            {messages.length <= 2 && (
-              <div className="flex flex-wrap gap-2 pb-1">
-                {QUICK_IDEAS.map((idea) => (
-                  <button
-                    key={idea}
-                    type="button"
-                    onClick={() => sendMessage(idea)}
-                    className="rounded-full border border-slate-800 bg-slate-900/80 px-3 py-1.5 text-left text-xs text-slate-300 transition hover:border-indigo-500/50 hover:text-white"
-                  >
-                    {idea}
-                  </button>
-                ))}
+      {/* STAGE VIEW: Always-alive visual mascots */}
+      {view === 'stage' && (
+        <main className="relative flex-1 overflow-y-auto px-4 py-6">
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+            {agents.map((agent) => {
+              const mood: GemyMood = agent.paused
+                ? 'paused'
+                : agentMoods[agent.id] ?? 'idle';
+
+              return (
+                <button
+                  key={agent.id}
+                  type="button"
+                  onClick={() => setMenuAgentId(agent.id)}
+                  onPointerDown={() => {
+                    if (agent.paused) return;
+                    longPressTimerRef.current = setTimeout(() => {
+                      startVoiceForAgent(agent);
+                    }, 500);
+                  }}
+                  onPointerUp={() => {
+                    if (longPressTimerRef.current) {
+                      clearTimeout(longPressTimerRef.current);
+                    }
+                  }}
+                  onPointerLeave={() => {
+                    if (longPressTimerRef.current) {
+                      clearTimeout(longPressTimerRef.current);
+                    }
+                  }}
+                  className={`group relative flex flex-col items-center rounded-3xl border p-5 text-center transition active:scale-95 ${
+                    agent.paused
+                      ? 'border-slate-800/60 bg-slate-900/40 opacity-65'
+                      : 'border-slate-800 bg-slate-900/80 hover:border-indigo-500/50 hover:bg-slate-900'
+                  }`}
+                >
+                  <MascotAvatar mascot={agent.mascot} mood={mood} size="lg" />
+                  <span className="mt-3 text-base font-bold text-white">
+                    {agent.name}
+                  </span>
+                  <span className="mt-0.5 text-[11px] text-slate-400">
+                    {agent.paused ? 'In pausa' : agent.role}
+                  </span>
+                  <span className="mt-2 rounded-full bg-slate-800/90 px-2.5 py-0.5 text-[10px] font-medium text-indigo-300">
+                    {agent.enabledSkills.length} skill
+                  </span>
+                </button>
+              );
+            })}
+
+            {/* Add New Agent Card */}
+            <button
+              type="button"
+              onClick={() => setEditorState({ open: true, agent: null })}
+              className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-slate-700 bg-slate-900/30 p-5 text-center transition hover:border-indigo-500 hover:bg-slate-900/60"
+            >
+              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-slate-800 text-indigo-400">
+                <Plus className="h-8 w-8" />
+              </div>
+              <span className="mt-3 text-sm font-bold text-slate-200">
+                Nuovo Agente
+              </span>
+              <span className="mt-0.5 text-[11px] text-slate-500">
+                Nome, mascotte & skill
+              </span>
+            </button>
+          </div>
+        </main>
+      )}
+
+      {/* CHAT VIEW (for selected agent) */}
+      {view === 'chat' && activeAgent && (
+        <>
+          <div className="flex items-center justify-between border-b border-slate-800/60 bg-slate-900/50 px-4 py-2">
+            <div className="flex items-center gap-2.5">
+              <MascotAvatar
+                mascot={activeAgent.mascot}
+                mood={agentMoods[activeAgent.id] ?? 'idle'}
+                size="sm"
+              />
+              <div>
+                <div className="text-sm font-bold text-white">
+                  {activeAgent.name}
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  {activeAgent.role}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMenuAgentId(activeAgent.id)}
+              className="rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+            >
+              Azioni
+            </button>
+          </div>
+
+          <main className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
+            {agentMessages.length === 0 && (
+              <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4 text-center text-xs text-slate-400">
+                Inizia a parlare, scrivere o inviare foto/documenti a{' '}
+                <strong className="text-white">{activeAgent.name}</strong>!
               </div>
             )}
 
-            {messages.map((m) => (
+            {agentMessages.map((m) => (
               <div
                 key={m.id}
                 className={`flex flex-col ${
@@ -445,8 +666,13 @@ export default function HomePage() {
                         : 'border border-slate-800 bg-slate-900 text-slate-100 rounded-bl-sm'
                   }`}
                 >
+                  {m.attachmentName && (
+                    <div className="mb-1.5 flex items-center gap-1.5 rounded-lg bg-black/25 px-2 py-1 text-xs">
+                      <Paperclip className="h-3 w-3" />
+                      <span>{m.attachmentName}</span>
+                    </div>
+                  )}
                   <p className="whitespace-pre-wrap">{m.text}</p>
-
                   {(m.skillsUsed?.length || m.xpGained) ? (
                     <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-slate-800/80 pt-1.5 text-[11px]">
                       {m.skillsUsed?.map((sk, idx) => (
@@ -471,7 +697,6 @@ export default function HomePage() {
               </div>
             ))}
 
-            {/* Sentinel Human-in-the-Loop Card */}
             {pendingAction && (
               <div className="rounded-2xl border border-amber-500/40 bg-amber-950/25 p-4">
                 <div className="flex items-start gap-3">
@@ -488,7 +713,7 @@ export default function HomePage() {
                         type="button"
                         disabled={loading}
                         onClick={() => handleSentinelDecision(true)}
-                        className="rounded-xl bg-emerald-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                        className="rounded-xl bg-emerald-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
                       >
                         Approva
                       </button>
@@ -496,7 +721,7 @@ export default function HomePage() {
                         type="button"
                         disabled={loading}
                         onClick={() => handleSentinelDecision(false)}
-                        className="rounded-xl border border-slate-700 bg-slate-900 px-4 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-800 disabled:opacity-50"
+                        className="rounded-xl border border-slate-700 bg-slate-900 px-4 py-1.5 text-xs font-semibold text-slate-300 hover:bg-slate-800"
                       >
                         Rifiuta
                       </button>
@@ -508,159 +733,171 @@ export default function HomePage() {
 
             {loading && (
               <div className="text-xs text-slate-400 animate-pulse">
-                GEMY sta elaborando...
+                {activeAgent.name} sta elaborando...
               </div>
             )}
             <div ref={chatEndRef} />
-          </div>
-        )}
+          </main>
 
-        {tab === 'goals' && (
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-slate-200">
-                I tuoi Goals (Quest attive)
-              </h2>
-              <span className="text-xs text-slate-400">
-                Chiedi in chat a GEMY di crearne di nuovi
-              </span>
-            </div>
-
-            {profile.goals.map((goal) => (
-              <div
-                key={goal.id}
-                className="rounded-2xl border border-slate-800 bg-slate-900/90 p-4"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <span className="rounded-full bg-indigo-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase text-indigo-300">
-                      {goal.category}
-                    </span>
-                    <h3
-                      className={`mt-1.5 text-sm font-semibold ${
-                        goal.completed ? 'line-through text-slate-500' : 'text-white'
-                      }`}
-                    >
-                      {goal.title}
-                    </h3>
-                  </div>
-                  <span className="shrink-0 rounded-lg bg-emerald-500/15 px-2 py-1 text-xs font-bold text-emerald-300">
-                    +{goal.xpReward} XP
-                  </span>
-                </div>
-
-                <div className="mt-3 flex items-center gap-3">
-                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-800">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-emerald-400 transition-all duration-500"
-                      style={{ width: `${goal.progress}%` }}
-                    />
-                  </div>
-                  <span className="text-xs font-mono text-slate-400">
-                    {goal.progress}%
-                  </span>
-                  {!goal.completed && (
-                    <button
-                      type="button"
-                      onClick={() => completeGoalManually(goal.id)}
-                      className="flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-emerald-600 hover:text-white"
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      Completa
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {tab === 'skills' && (
-          <div className="space-y-3">
-            <p className="text-xs text-slate-400">
-              Queste Skill sono condivise tra Web App e Pixel 9: attivale o disattivale in tempo reale.
-            </p>
-            {DEFAULT_SKILLS.map((skill) => {
-              const active = profile.enabledSkills.includes(skill.id);
-              return (
-                <div
-                  key={skill.id}
-                  className="flex items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900/90 p-4"
+          <footer className="border-t border-slate-800/80 bg-slate-950 px-4 py-3">
+            {pendingAttachment && (
+              <div className="mb-2 flex items-center justify-between rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3 py-1.5 text-xs text-indigo-200">
+                <span className="truncate">📎 {pendingAttachment.name}</span>
+                <button
+                  type="button"
+                  onClick={() => setPendingAttachment(null)}
+                  className="ml-2 font-bold text-slate-400 hover:text-white"
                 >
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-semibold text-white">
-                        {skill.label}
-                      </span>
-                      {skill.requiresApproval && (
-                        <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
-                          Sentinel
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-1 text-xs text-slate-400">
-                      {skill.description}
-                    </p>
-                  </div>
+                  ✕
+                </button>
+              </div>
+            )}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                sendMessage();
+              }}
+              className="flex items-center gap-2"
+            >
+              <button
+                type="button"
+                onClick={() => startVoiceForAgent(activeAgent)}
+                className={`shrink-0 rounded-xl border p-2.5 transition ${
+                  listening
+                    ? 'border-rose-500 bg-rose-500/20 text-rose-300 animate-pulse'
+                    : 'border-slate-800 bg-slate-900 text-slate-300 hover:text-white'
+                }`}
+              >
+                {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+              </button>
 
-                  <button
-                    type="button"
-                    onClick={() => toggleSkill(skill.id)}
-                    className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
-                      active
-                        ? 'bg-indigo-600 text-white'
-                        : 'bg-slate-800 text-slate-400'
+              <input
+                ref={chatInputRef}
+                type="text"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder={`Scrivi a ${activeAgent.name}...`}
+                className="flex-1 rounded-xl border border-slate-800 bg-slate-900 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+              />
+
+              <button
+                type="submit"
+                disabled={loading || (!input.trim() && !pendingAttachment)}
+                className="shrink-0 rounded-xl bg-indigo-600 p-2.5 text-white transition hover:bg-indigo-500 disabled:opacity-40"
+              >
+                <Send className="h-4 w-4" />
+              </button>
+            </form>
+          </footer>
+        </>
+      )}
+
+      {/* GOALS VIEW */}
+      {view === 'goals' && (
+        <main className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
+          {profile.goals.map((goal) => (
+            <div
+              key={goal.id}
+              className="rounded-2xl border border-slate-800 bg-slate-900/90 p-4"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <span className="rounded-full bg-indigo-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase text-indigo-300">
+                    {goal.category}
+                  </span>
+                  <h3
+                    className={`mt-1.5 text-sm font-semibold ${
+                      goal.completed ? 'line-through text-slate-500' : 'text-white'
                     }`}
                   >
-                    {active ? 'Attiva' : 'Off'}
-                  </button>
+                    {goal.title}
+                  </h3>
                 </div>
-              );
-            })}
-          </div>
-        )}
-      </main>
+                <span className="shrink-0 rounded-lg bg-emerald-500/15 px-2 py-1 text-xs font-bold text-emerald-300">
+                  +{goal.xpReward} XP
+                </span>
+              </div>
 
-      {/* Chat Input Bar */}
-      {tab === 'chat' && (
-        <footer className="border-t border-slate-800/80 bg-slate-950 px-4 py-3">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              sendMessage();
-            }}
-            className="flex items-center gap-2"
-          >
-            <button
-              type="button"
-              onClick={toggleMic}
-              title="Parla con GEMY"
-              className={`shrink-0 rounded-xl border p-2.5 transition ${
-                listening
-                  ? 'border-rose-500 bg-rose-500/20 text-rose-300 animate-pulse'
-                  : 'border-slate-800 bg-slate-900 text-slate-300 hover:text-white'
-              }`}
-            >
-              {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-            </button>
+              <div className="mt-3 flex items-center gap-3">
+                <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-800">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-emerald-400 transition-all duration-500"
+                    style={{ width: `${goal.progress}%` }}
+                  />
+                </div>
+                <span className="text-xs font-mono text-slate-400">
+                  {goal.progress}%
+                </span>
+                {!goal.completed && (
+                  <button
+                    type="button"
+                    onClick={() => completeGoalManually(goal.id)}
+                    className="flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-emerald-600 hover:text-white"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    Completa
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </main>
+      )}
 
-            <input
-              type="text"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder="Scrivi o parla con GEMY..."
-              className="flex-1 rounded-xl border border-slate-800 bg-slate-900 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
-            />
+      {/* 6-Option Action Sheet */}
+      {menuAgent && (
+        <ActionSheet
+          agent={menuAgent}
+          onClose={() => setMenuAgentId(null)}
+          onTalk={() => startVoiceForAgent(menuAgent)}
+          onWrite={() => {
+            setActiveAgentId(menuAgent.id);
+            setMenuAgentId(null);
+            setView('chat');
+            setTimeout(() => chatInputRef.current?.focus(), 100);
+          }}
+          onPhotoGallery={() => {
+            setActiveAgentId(menuAgent.id);
+            photoGalleryInputRef.current?.click();
+          }}
+          onPhotoCamera={() => {
+            setActiveAgentId(menuAgent.id);
+            photoCameraInputRef.current?.click();
+          }}
+          onDocument={() => {
+            setActiveAgentId(menuAgent.id);
+            docInputRef.current?.click();
+          }}
+          onInteract={() => {
+            setMenuAgentId(null);
+            setInteractAgent(menuAgent);
+          }}
+          onOptions={() => {
+            setMenuAgentId(null);
+            setEditorState({ open: true, agent: menuAgent });
+          }}
+        />
+      )}
 
-            <button
-              type="submit"
-              disabled={loading || !input.trim()}
-              className="shrink-0 rounded-xl bg-indigo-600 p-2.5 text-white transition hover:bg-indigo-500 disabled:opacity-40"
-            >
-              <Send className="h-4 w-4" />
-            </button>
-          </form>
-        </footer>
+      {/* Create / Edit Agent Modal */}
+      {editorState.open && (
+        <AgentEditorModal
+          initialAgent={editorState.agent}
+          canDelete={agents.length > 1}
+          onClose={() => setEditorState({ open: false, agent: null })}
+          onSave={handleSaveAgent}
+          onDelete={handleDeleteAgent}
+        />
+      )}
+
+      {/* Agent-to-Agent Interaction Modal */}
+      {interactAgent && (
+        <InteractModal
+          sourceAgent={interactAgent}
+          otherAgents={agents.filter((a) => a.id !== interactAgent.id && !a.paused)}
+          onClose={() => setInteractAgent(null)}
+          onXpGained={awardXp}
+        />
       )}
     </div>
   );

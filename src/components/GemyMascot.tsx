@@ -8,6 +8,7 @@ const MOOD_LABELS: Record<GemyMood, string> = {
   speaking: 'Ti rispondo',
   happy: 'Obiettivo centrato!',
   alert: 'Richiede conferma Sentinel',
+  paused: 'In pausa temporanea',
 };
 
 const MOOD_COLORS: Record<GemyMood, string> = {
@@ -16,6 +17,7 @@ const MOOD_COLORS: Record<GemyMood, string> = {
   speaking: 'from-cyan-400 via-sky-500 to-indigo-500',
   happy: 'from-emerald-400 via-teal-500 to-cyan-400',
   alert: 'from-rose-500 via-amber-500 to-orange-500',
+  paused: 'from-slate-600 via-slate-700 to-slate-800',
 };
 
 export function GemyMascot({ mood }: { mood: GemyMood }) {

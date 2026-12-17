@@ -5,17 +5,13 @@ import {
   getEnabledTools,
   requiresSentinelApproval,
 } from '@/lib/gemy/skills';
-import type { GemyProfileState, PendingAction } from '@/lib/gemy/types';
+import type {
+  AttachmentPayload,
+  GemyProfileState,
+  PendingAction,
+} from '@/lib/gemy/types';
 
 const MODEL_ID = 'gemini-3.5-flash-lite';
-
-const SYSTEM_INSTRUCTION = `Sei GEMY, un compagno AI personale ispirato a Muse: empatico, brillante, concreto e orientato all'azione.
-Parli sempre in italiano con tono naturale e umano (mai robotico).
-Hai un sistema di gamification (Goals, XP, Livelli, Streak) e delle Skill che puoi usare per aiutare l'utente.
-Quando l'utente vuole organizzare qualcosa o raggiungere un risultato, proponi o crea un Goal concreto usando create_goal.
-Quando completi azioni importanti o ricevi aggiornamenti sui Goals, usa update_goal_progress.
-Se l'utente chiede di eseguire un'azione verso l'esterno (inviare un'email, un messaggio, un promemoria esterno), usa send_external_action così interviene il controllo Sentinel.
-Rispondi in modo conciso e motivante.`;
 
 interface InteractionStep {
   type: string;
@@ -30,14 +26,71 @@ interface InteractionResponse {
   steps?: InteractionStep[];
 }
 
+interface AgentPayload {
+  name: string;
+  role: string;
+  systemPrompt: string;
+  enabledSkills: string[];
+}
+
 interface ChatRequestBody {
   message?: string;
   previousInteractionId?: string | null;
   profile: GemyProfileState;
+  agent?: AgentPayload;
+  attachment?: AttachmentPayload | null;
   approval?: {
     approved: boolean;
     pendingAction: PendingAction;
   };
+}
+
+function buildSystemInstruction(agent?: AgentPayload): string {
+  const persona = agent?.systemPrompt
+    ? `Ti chiami ${agent.name} (${agent.role}). ${agent.systemPrompt}`
+    : 'Sei GEMY, un compagno AI personale empatico, brillante e concreto.';
+
+  return `${persona}
+Parli sempre in italiano con tono naturale e umano.
+Hai un sistema di gamification (Goals, XP, Livelli, Streak) e delle Skill per aiutare l utente.
+Se l utente ti invia una foto o un documento, analizzalo in modo chiaro e proponi azioni concrete o Goal.
+Se l utente chiede di inviare qualcosa all esterno, usa send_external_action così interviene Sentinel.
+Rispondi in modo conciso e motivante.`;
+}
+
+function buildMultimodalInput(
+  promptText: string,
+  attachment?: AttachmentPayload | null,
+) {
+  if (!attachment) return promptText;
+
+  if (attachment.mimeType.startsWith('image/')) {
+    return [
+      { type: 'text' as const, text: promptText },
+      {
+        type: 'image' as const,
+        data: attachment.dataBase64,
+        mime_type: attachment.mimeType,
+      },
+    ];
+  }
+
+  if (attachment.mimeType === 'application/pdf') {
+    return [
+      { type: 'text' as const, text: promptText },
+      {
+        type: 'document' as const,
+        data: attachment.dataBase64,
+        mime_type: 'application/pdf',
+      },
+    ];
+  }
+
+  // Text / CSV / JSON / Markdown fallback
+  const decoded = Buffer.from(attachment.dataBase64, 'base64')
+    .toString('utf8')
+    .slice(0, 12000);
+  return `${promptText}\n\n[Contenuto del file "${attachment.name}"]:\n${decoded}`;
 }
 
 export async function POST(req: Request) {
@@ -45,14 +98,17 @@ export async function POST(req: Request) {
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
       return NextResponse.json(
-        { error: 'GEMINI_API_KEY mancante in .env.local' },
+        { error: 'GEMINI_API_KEY mancante' },
         { status: 500 },
       );
     }
 
     const body = (await req.json()) as ChatRequestBody;
     const ai = new GoogleGenAI({ apiKey });
-    const tools = getEnabledTools(body.profile.enabledSkills);
+    const activeSkillIds =
+      body.agent?.enabledSkills ?? body.profile.enabledSkills;
+    const tools = getEnabledTools(activeSkillIds);
+    const systemInstruction = buildSystemInstruction(body.agent);
 
     let currentProfile = body.profile;
     let totalXpGained = 0;
@@ -83,7 +139,7 @@ export async function POST(req: Request) {
           return ai.interactions.create({
             model: MODEL_ID,
             previous_interaction_id: pendingAction.interactionId,
-            system_instruction: SYSTEM_INSTRUCTION,
+            system_instruction: systemInstruction,
             tools,
             input: [
               {
@@ -97,24 +153,31 @@ export async function POST(req: Request) {
         })()
       : await (async () => {
           const userMessage = (body.message ?? '').trim();
-          if (!userMessage) {
-            throw new Error('EMPTY_MESSAGE');
+          if (!userMessage && !body.attachment) {
+            throw new Error('Messaggio vuoto');
           }
 
+          const effectiveText =
+            userMessage ||
+            `Analizza questo allegato (${body.attachment?.name}) e dimmi cosa contiene o cosa possiamo farne.`;
+
           const contextPrefix = `[Stato utente: Livello ${currentProfile.level}, ${currentProfile.xp} XP, Streak ${currentProfile.streak} giorni, Goals attivi: ${currentProfile.goals.length}]\n`;
+          const inputPayload = buildMultimodalInput(
+            `${contextPrefix}${effectiveText}`,
+            body.attachment,
+          );
 
           return ai.interactions.create({
             model: MODEL_ID,
             ...(body.previousInteractionId
               ? { previous_interaction_id: body.previousInteractionId }
               : {}),
-            system_instruction: SYSTEM_INSTRUCTION,
+            system_instruction: systemInstruction,
             tools,
-            input: `${contextPrefix}${userMessage}`,
+            input: inputPayload as never,
           });
         })()) as unknown as InteractionResponse;
 
-    // Resolve tool calls (up to 4 rounds)
     for (let round = 0; round < 4; round++) {
       const steps = interaction.steps ?? [];
       const functionCalls = steps.filter((s) => s.type === 'function_call');
@@ -167,7 +230,7 @@ export async function POST(req: Request) {
       interaction = (await ai.interactions.create({
         model: MODEL_ID,
         previous_interaction_id: interaction.id,
-        system_instruction: SYSTEM_INSTRUCTION,
+        system_instruction: systemInstruction,
         tools,
         input: toolResults,
       })) as unknown as InteractionResponse;
